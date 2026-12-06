@@ -40,17 +40,13 @@ def test_resampling_alpha():
     np.testing.assert_allclose(score(theta, 0.), score(theta, None), atol=1e-5)
 
     for alpha in (0., 0.97, 1.):
-        out = run(theta, alpha)
-        for name in ("loglik", "logw", "x_particles"):
-            np.testing.assert_array_equal(out[name], baseline[name])
-        np.testing.assert_array_equal(out["resample_out"]["ancestors"], ancestors)
+        jax.tree.map(np.testing.assert_array_equal, run(theta, alpha), baseline)
 
-        # Score of the weighted mean likelihood at each time point.
-        predicted = jnp.zeros_like(grad_logw[0])
-        expected = jnp.zeros_like(theta)
-        for t in range(len(y_meas)):
-            updated = predicted + grad_logw[t]
-            expected += weights[t] @ updated - predicted.mean(axis=0)
-            if t + 1 < len(y_meas):
-                predicted = alpha * updated[ancestors[t]]
+        # Accumulate the score along the sampled ancestors.
+        updated = grad_logw[0]
+        expected = weights[0] @ updated
+        for parents, weight, increment in zip(ancestors, weights[1:], grad_logw[1:]):
+            predicted = alpha * updated[parents]
+            updated = predicted + increment
+            expected += weight @ updated - predicted.mean(axis=0)
         np.testing.assert_allclose(score(theta, alpha), expected, atol=1e-5)

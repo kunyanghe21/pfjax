@@ -51,8 +51,8 @@ class BMModelSimple(pf.experimental.base_model.BaseModel):
         beta, sigma = theta
         return beta * x_prev + sigma * jax.random.normal(key)
 
-    # def step_lpdf(self, x_curr, x_prev, y_curr, theta):
-    #     return jax.scipy.stats.norm.logpdf(x=x_curr, loc=y_curr, scale=1.0)
+    def step_lpdf(self, x_curr, x_prev, y_curr, theta):
+        return self.state_lpdf(x_curr, x_prev, jax.lax.stop_gradient(theta))
 
     def meas_lpdf(self, y_curr, x_curr, theta):
         return jax.scipy.stats.norm.logpdf(
@@ -67,12 +67,11 @@ class BMModelSimple(pf.experimental.base_model.BaseModel):
     def pf_init(self, key, y_init, theta):
         return (y_init + jax.random.normal(key), 0.0)
 
-    # def pf_step(self, key, x_prev, y_curr, theta):
-    #     x_curr = y_curr + jax.random.normal(key)
-    #     lp_prop = jax.scipy.stats.norm.logpdf(x=x_curr, loc=y_curr, scale=1.0)
-    #     lp_targ = self.state_lpdf(x_curr=x_curr, x_prev=x_prev, theta=theta)
-    #     lp_targ = lp_targ + self.meas_lpdf(y_curr=y_curr, x_curr=x_curr, theta=theta)
-    #     return (x_curr, lp_targ - lp_prop)
+    def pf_step(self, key, x_prev, y_curr, theta):
+        x_curr = jax.lax.stop_gradient(self.state_sample(key, x_prev, theta))
+        logw = self.meas_lpdf(y_curr, x_curr, theta)
+        lp_trans = self.state_lpdf(x_curr, x_prev, theta)
+        return x_curr, logw + (lp_trans - jax.lax.stop_gradient(lp_trans))
 
 
 key = jax.random.PRNGKey(0)

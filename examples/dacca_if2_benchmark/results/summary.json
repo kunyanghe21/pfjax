@@ -1,0 +1,11 @@
+{
+  "starts": 100,
+  "valid": 100,
+  "winner": 44,
+  "first_evaluation_best": -3748.7461907474412,
+  "fresh_evaluation": -3748.5439522549686,
+  "fresh_evaluation_mcse": 0.1396306971602202,
+  "median_loglik": -3756.8678710703753,
+  "kevin_median": -3754.235389867078,
+  "kevin_best": -3749.000421415896
+}

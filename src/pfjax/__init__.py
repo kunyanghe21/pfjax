@@ -2,6 +2,7 @@
 import re
 from importlib.metadata import PackageNotFoundError, metadata, version
 
+from .iterated_filter import iterated_filter
 from .loglik_full import loglik_full
 from .models.base_model import BaseModel
 from .particle_filter import particle_filter, particle_filter_rb
@@ -34,6 +35,7 @@ __all__ = [
     "simulate",
     "loglik_full",
     "particle_filter",
+    "iterated_filter",
     "particle_filter_rb",
     "particle_smooth",
 ]

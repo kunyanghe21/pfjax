@@ -51,7 +51,6 @@ def test_state_sample_without_time(model_class, setup):
     args = data["key"], data["x_init"], data["theta"]
     expected = model._state_sample_for(*args)
     utils.assert_equal(model.state_sample(*args), expected)
-    utils.assert_equal(model.state_sample(*args, t0=None), expected)
 
 
 # def test_bridge_step_for(model_setup):

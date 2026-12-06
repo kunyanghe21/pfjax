@@ -59,6 +59,8 @@ def particle_filter(
     score=False,
     fisher=False,
     history=False,
+    *,
+    resampling_alpha=None,
 ):
     r"""
     Basic particle filter.
@@ -95,6 +97,8 @@ def particle_filter(
         score: Whether or not to return an estimate of the score function at `theta`.  Only works if `resampler` has an output element named `ancestors`.
         fisher: Whether or not to return an estimate of the Fisher information at `theta`.  Only works if `resampler` has an output element named `ancestors`.  If `True` returns score as well.
         history: Whether to output the history of the filter or only the last step.
+        resampling_alpha: Scalar multiplier for the log-weight correction at resampling, clipped to [0, 1].
+            The default, `None`, skips the correction. Requires a resampler that returns `ancestors` and a filter without auxiliary weights.
 
     Returns:
         Dictionary:
@@ -201,6 +205,13 @@ def particle_filter(
             in_axes=(0, None),
         )(x_particles, y_curr)
         logw = logw - logw_aux
+        if resampling_alpha is not None:
+            parent_logw = carry["logw"][resample_out["ancestors"]]
+            parent_logw = jnp.where(jnp.isfinite(parent_logw), parent_logw, 0.0)
+            # discount the log-weight correction at resampling
+            logw_pred = resampling_alpha * (parent_logw - lax.stop_gradient(parent_logw))
+            logw_pred = jax.nn.log_softmax(logw_pred)
+            logw = logw + (logw_pred - lax.stop_gradient(logw_pred))
         # 3. accumulate values for score and/or fisher information
         if has_acc:
             acc_prev = {"alpha": carry["alpha"]}
@@ -240,6 +251,11 @@ def particle_filter(
     ks = random.split(key, num=n_particles + 1)
     key, subkeys = ks[0], ks[1:]
     x_particles, logw = jax.vmap(pf_init)(jnp.array(subkeys))
+    if resampling_alpha is not None:
+        if has_aux:
+            raise ValueError("resampling_alpha does not support auxiliary weights.")
+        discount = jnp.asarray(resampling_alpha, dtype=logw.dtype)
+        resampling_alpha = jnp.clip(jnp.broadcast_to(discount, ()), 0, 1)
     filter_init = {
         "x_particles": x_particles,
         "logw": logw,

@@ -16,7 +16,7 @@ import pfjax.mvn_bridge as mb
 # import pfjax.utils as utils
 
 
-def euler_sim_diag(key, x, dt, drift, diff, theta):
+def euler_sim_diag(key, x, dt, drift, diff, theta, **step_time):
     """
     Simulate SDE with diagonal diffusion using Euler-Maruyama discretization.
 
@@ -27,13 +27,14 @@ def euler_sim_diag(key, x, dt, drift, diff, theta):
         drift: Drift function having signature `drift(x, theta)` and returning a vector of size `n_dims`.
         diff: Diffusion function having signature `diff(x, theta)` and returning a vector of size `n_dims`.
         theta: Parameter value.
+        **step_time: Optional start time `t`, passed to `drift` and `diff` as a keyword argument.
 
     Returns:
         Simulated SDE values. A vector of size `n_dims`.
     """
 
-    dr = x + drift(x, theta) * dt
-    df = diff(x, theta) * jnp.sqrt(dt)
+    dr = x + drift(x, theta, **step_time) * dt
+    df = diff(x, theta, **step_time) * jnp.sqrt(dt)
     return dr + df * random.normal(key, (x.shape[0],))
 
 
@@ -59,7 +60,7 @@ def euler_lpdf_diag(x_curr, x_prev, dt, drift, diff, theta):
     )
 
 
-def euler_sim_var(key, x, dt, drift, diff, theta):
+def euler_sim_var(key, x, dt, drift, diff, theta, **step_time):
     """
     Simulate SDE with dense diffusion using Euler-Maruyama discretization.
 
@@ -68,8 +69,9 @@ def euler_sim_var(key, x, dt, drift, diff, theta):
         x: Initial value of the SDE.  A vector of size `n_dims`.
         dt: Interobservation time.
         drift: Drift function having signature `drift(x, theta)` and returning a vector of size `n_dims`.
-        diff: Diffusion function having signature `diff(x, theta)` and returning a vector of size `n_dims`.
+        diff: Diffusion function having signature `diff(x, theta)` and returning the covariance matrix.
         theta: Parameter value.
+        **step_time: Optional start time `t`, passed to `drift` and `diff` as a keyword argument.
 
     Returns:
         Simulated SDE values. A vector of size `n_dims`.
@@ -80,7 +82,9 @@ def euler_sim_var(key, x, dt, drift, diff, theta):
     # df = chol_Sigma * jnp.sqrt(dt)
     # return dr + jnp.matmul(df, random.normal(key, (x.shape[0],)))
     return jax.random.multivariate_normal(
-        key, mean=x + drift(x, theta) * dt, cov=diff(x, theta) * dt
+        key,
+        mean=x + drift(x, theta, **step_time) * dt,
+        cov=diff(x, theta, **step_time) * dt,
     )
 
 
@@ -139,8 +143,8 @@ class SDEModel(object):
         # defined in the derived model class
         if diff_diag:
             # instantiate methods depending on whether the diffusion is diagonal
-            def euler_sim(self, key, x, dt, theta):
-                return euler_sim_diag(key, x, dt, self.drift, self.diff, theta)
+            def euler_sim(self, key, x, dt, theta, **step_time):
+                return euler_sim_diag(key, x, dt, self.drift, self.diff, theta, **step_time)
 
             def euler_lpdf(self, x_curr, x_prev, dt, theta):
                 return euler_lpdf_diag(x_curr, x_prev, dt, self.drift, self.diff, theta)
@@ -153,8 +157,8 @@ class SDEModel(object):
             setattr(self.__class__, "diff_full", diff_full)
         else:
 
-            def euler_sim(self, key, x, dt, theta):
-                return euler_sim_var(key, x, dt, self.drift, self.diff, theta)
+            def euler_sim(self, key, x, dt, theta, **step_time):
+                return euler_sim_var(key, x, dt, self.drift, self.diff, theta, **step_time)
 
             def euler_lpdf(self, x_curr, x_prev, dt, theta):
                 return euler_lpdf_var(x_curr, x_prev, dt, self.drift, self.diff, theta)
@@ -272,7 +276,7 @@ class SDEModel(object):
                 )
         return lp
 
-    def state_sample(self, key, x_prev, theta):
+    def state_sample(self, key, x_prev, theta, *, t0=None):
         """
         Samples from `x_curr ~ p(x_curr | x_prev, theta)`.
 
@@ -280,17 +284,21 @@ class SDEModel(object):
             key: PRNG key.
             x_prev: State variable at previous time `t-1`.
             theta: Parameter value.
+            t0: Optional start time of the interval. Each Euler step passes its start time to `drift` and `diff` as `t`.
 
         Returns:
             Sample of the state variable at current time `t`: `x_curr ~ p(x_curr | x_prev, theta)`.
         """
 
         # lax.scan setup:
+        dt = self._dt / self._n_res
+
         # scan function
-        def fun(carry, t):
+        def fun(carry, step):
             key, subkey = random.split(carry["key"])
+            step_time = {} if t0 is None else {"t": t0 + step * dt}
             x = self.euler_sim(
-                key=subkey, x=carry["x"], dt=self._dt / self._n_res, theta=theta
+                key=subkey, x=carry["x"], dt=dt, theta=theta, **step_time
             )
             res = {"x": x, "key": key}
             return res, x
